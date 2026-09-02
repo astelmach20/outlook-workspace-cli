@@ -1,0 +1,5 @@
+/ows
+/dist/
+*.test
+.DS_Store
+
