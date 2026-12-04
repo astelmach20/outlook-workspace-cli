@@ -66,6 +66,7 @@ The cache is written with user-only permissions where the operating system suppo
 | `OWS_CONFIG_DIR` | Override the configuration directory |
 | `OWS_TOKEN_CACHE` | Override the exact token-cache path |
 | `OWS_SCOPES` | Override the space-separated OAuth scopes |
+| `OWS_ACCESS_TOKEN` | Send this bearer token as-is and skip ows's own OAuth (no login, refresh, or token cache; `OWS_CLIENT_ID` not needed). For running behind a credential proxy such as Agent Vault, which swaps a placeholder value for the real Graph token. |
 
 ## Usage
 
