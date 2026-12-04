@@ -71,3 +71,38 @@ func TestAccessTokenRefreshRotatesToken(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestExternalAccessTokenSkipsOAuth(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "tokens.json")
+	t.Setenv("OWS_ACCESS_TOKEN", "  agent-vault-outlook-placeholder \n")
+	t.Setenv("OWS_CLIENT_ID", "")
+	t.Setenv("OWS_TOKEN_CACHE", cache)
+	m, err := New()
+	if err != nil {
+		t.Fatalf("New() without OWS_CLIENT_ID in external mode: %v", err)
+	}
+	token, err := m.AccessToken(context.Background())
+	if err != nil || token != "agent-vault-outlook-placeholder" {
+		t.Fatalf("AccessToken = %q, %v", token, err)
+	}
+	if _, err := m.Login(context.Background(), nil); err == nil {
+		t.Fatal("Login should fail in external-token mode")
+	}
+	if _, err := m.Logout(); err == nil {
+		t.Fatal("Logout should fail in external-token mode")
+	}
+	if status := Status(m); status["mode"] != "external_access_token" {
+		t.Fatalf("status = %v", status)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("token cache must not be touched, stat err = %v", err)
+	}
+}
+
+func TestNewRequiresClientIDWithoutExternalToken(t *testing.T) {
+	t.Setenv("OWS_ACCESS_TOKEN", "")
+	t.Setenv("OWS_CLIENT_ID", "")
+	if _, err := New(); err == nil {
+		t.Fatal("New() should fail without OWS_CLIENT_ID or OWS_ACCESS_TOKEN")
+	}
+}

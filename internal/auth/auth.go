@@ -39,9 +39,18 @@ type Manager struct {
 	CachePath string
 	HTTP      *http.Client
 	Now       func() time.Time
+	// ExternalToken, when set, is sent as the bearer token as-is and ows does
+	// no OAuth itself: no device login, refresh, or token cache. Used when a
+	// credential proxy (e.g. Agent Vault) swaps a placeholder for a real token.
+	ExternalToken string
 }
 
+var errExternalToken = errors.New("OWS_ACCESS_TOKEN is set: tokens are managed outside ows (e.g. by a credential proxy); unset it to use ows's own login")
+
 func New() (*Manager, error) {
+	if token := strings.TrimSpace(os.Getenv("OWS_ACCESS_TOKEN")); token != "" {
+		return &Manager{ExternalToken: token, Now: time.Now}, nil
+	}
 	clientID := strings.TrimSpace(os.Getenv("OWS_CLIENT_ID"))
 	if clientID == "" {
 		return nil, errors.New("OWS_CLIENT_ID is not set; see `ows auth setup`")
@@ -147,6 +156,9 @@ type deviceCode struct {
 }
 
 func (m *Manager) Login(ctx context.Context, messages io.Writer) (Tokens, error) {
+	if m.ExternalToken != "" {
+		return Tokens{}, errExternalToken
+	}
 	var device deviceCode
 	_, err := m.postForm(ctx, m.endpoint("devicecode"), url.Values{
 		"client_id": {m.ClientID}, "scope": {m.Scopes},
@@ -203,6 +215,9 @@ func (m *Manager) Login(ctx context.Context, messages io.Writer) (Tokens, error)
 }
 
 func (m *Manager) AccessToken(ctx context.Context) (string, error) {
+	if m.ExternalToken != "" {
+		return m.ExternalToken, nil
+	}
 	tokens, err := m.Load()
 	if err != nil {
 		return "", err
@@ -237,6 +252,9 @@ func (m *Manager) AccessToken(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) Logout() (bool, error) {
+	if m.ExternalToken != "" {
+		return false, errExternalToken
+	}
 	err := os.Remove(m.CachePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -255,6 +273,9 @@ func oauthFailure(e OAuthError) error {
 }
 
 func Status(m *Manager) map[string]any {
+	if m.ExternalToken != "" {
+		return map[string]any{"authenticated": true, "mode": "external_access_token"}
+	}
 	tokens, _ := m.Load()
 	return map[string]any{
 		"authenticated": tokens.RefreshToken != "", "client_id": m.ClientID,
