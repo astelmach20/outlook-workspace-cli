@@ -308,14 +308,27 @@ func (a *app) mailCommand(args []string) (any, error) {
 		if err != nil || encoded == "" {
 			return nil, errors.New("attachment has no downloadable contentBytes")
 		}
-		if *file == "" {
-			*file, _ = attachment["name"].(string)
-		}
-		if *file == "" {
-			*file = *attachmentID
-		}
-		if err := os.WriteFile(*file, data, 0o600); err != nil {
-			return nil, err
+		if *file != "" {
+			// The caller chose this path, so it is written as given.
+			if err := os.WriteFile(*file, data, 0o600); err != nil {
+				return nil, err
+			}
+		} else {
+			// The attachment's name comes from the sender: keep only a plain
+			// file name in the current directory, and never replace a file.
+			name, _ := attachment["name"].(string)
+			safe := attachmentFileName(name)
+			if safe == "" {
+				safe = attachmentFileName(*attachmentID)
+			}
+			if safe == "" {
+				safe = "attachment"
+			}
+			saved, err := createNewFile(safe, data)
+			if err != nil {
+				return nil, err
+			}
+			*file = saved
 		}
 		absolute, _ := filepath.Abs(*file)
 		return map[string]any{"saved": absolute, "bytes": len(data)}, nil

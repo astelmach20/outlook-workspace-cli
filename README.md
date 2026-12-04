@@ -94,6 +94,9 @@ ows mail +delete --message-id MESSAGE_ID
 # Attachments and folders
 ows mail +attachments --message-id MESSAGE_ID
 ows mail +download --message-id MESSAGE_ID --attachment-id ATTACHMENT_ID --output report.pdf
+# Without --output, the file is saved in the current directory under the
+# attachment's own name, reduced to a plain file name; an existing file is
+# never replaced ("report (1).pdf" is used instead).
 ows folders list --page-all
 ows folders create --name Receipts
 ```
