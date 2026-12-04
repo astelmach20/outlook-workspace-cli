@@ -37,11 +37,17 @@ type Manager struct {
 	Tenant    string
 	Scopes    string
 	CachePath string
-	HTTP      *http.Client
-	Now       func() time.Time
+	// StaticToken is set from OWS_ACCESS_TOKEN. With it the CLI does no OAuth
+	// of its own: every Graph request carries this value as the bearer token.
+	StaticToken string
+	HTTP        *http.Client
+	Now         func() time.Time
 }
 
 func New() (*Manager, error) {
+	if token := strings.TrimSpace(os.Getenv("OWS_ACCESS_TOKEN")); token != "" {
+		return &Manager{StaticToken: token, HTTP: &http.Client{Timeout: 60 * time.Second}, Now: time.Now}, nil
+	}
 	clientID := strings.TrimSpace(os.Getenv("OWS_CLIENT_ID"))
 	if clientID == "" {
 		return nil, errors.New("OWS_CLIENT_ID is not set; see `ows auth setup`")
@@ -146,7 +152,12 @@ type deviceCode struct {
 	OAuthError
 }
 
+var errStaticToken = errors.New("OWS_ACCESS_TOKEN is set, so ows does not manage a login; unset it to use `ows auth login`")
+
 func (m *Manager) Login(ctx context.Context, messages io.Writer) (Tokens, error) {
+	if m.StaticToken != "" {
+		return Tokens{}, errStaticToken
+	}
 	var device deviceCode
 	_, err := m.postForm(ctx, m.endpoint("devicecode"), url.Values{
 		"client_id": {m.ClientID}, "scope": {m.Scopes},
@@ -203,6 +214,9 @@ func (m *Manager) Login(ctx context.Context, messages io.Writer) (Tokens, error)
 }
 
 func (m *Manager) AccessToken(ctx context.Context) (string, error) {
+	if m.StaticToken != "" {
+		return m.StaticToken, nil
+	}
 	tokens, err := m.Load()
 	if err != nil {
 		return "", err
@@ -237,6 +251,9 @@ func (m *Manager) AccessToken(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) Logout() (bool, error) {
+	if m.StaticToken != "" {
+		return false, errStaticToken
+	}
 	err := os.Remove(m.CachePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -255,6 +272,9 @@ func oauthFailure(e OAuthError) error {
 }
 
 func Status(m *Manager) map[string]any {
+	if m.StaticToken != "" {
+		return map[string]any{"authenticated": true, "mode": "access_token"}
+	}
 	tokens, _ := m.Load()
 	return map[string]any{
 		"authenticated": tokens.RefreshToken != "", "client_id": m.ClientID,

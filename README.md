@@ -66,6 +66,16 @@ The cache is written with user-only permissions where the operating system suppo
 | `OWS_CONFIG_DIR` | Override the configuration directory |
 | `OWS_TOKEN_CACHE` | Override the exact token-cache path |
 | `OWS_SCOPES` | Override the space-separated OAuth scopes |
+| `OWS_ACCESS_TOKEN` | Use this value as the bearer token and skip OAuth (see below) |
+
+### Supplying the access token yourself
+
+Set `OWS_ACCESS_TOKEN` when something else owns the Microsoft login, for example a credential proxy
+that replaces the `Authorization` header on requests to `graph.microsoft.com`. `ows` then sends the
+value as the bearer token on every request, needs no `OWS_CLIENT_ID`, and reads and writes no token
+cache. `ows auth login` and `ows auth logout` return an error in this mode. Behind a proxy the value
+can be a placeholder that is not a secret. A real access token works too, but it expires in about an
+hour and `ows` does not refresh it.
 
 ## Usage
 

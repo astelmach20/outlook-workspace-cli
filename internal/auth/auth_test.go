@@ -71,3 +71,42 @@ func TestAccessTokenRefreshRotatesToken(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestStaticAccessTokenSkipsOAuth(t *testing.T) {
+	t.Setenv("OWS_ACCESS_TOKEN", " placeholder ")
+	t.Setenv("OWS_CLIENT_ID", "")
+	t.Setenv("OWS_TOKEN_CACHE", filepath.Join(t.TempDir(), "tokens.json"))
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected request to %s", r.URL)
+		return nil, http.ErrUseLastResponse
+	})
+	got, err := m.AccessToken(context.Background())
+	if err != nil || got != "placeholder" {
+		t.Fatalf("AccessToken = %q, %v", got, err)
+	}
+	if _, err := m.Login(context.Background(), os.Stderr); err == nil {
+		t.Fatal("Login should fail when OWS_ACCESS_TOKEN is set")
+	}
+	if _, err := m.Logout(); err == nil {
+		t.Fatal("Logout should fail when OWS_ACCESS_TOKEN is set")
+	}
+	status := Status(m)
+	if status["authenticated"] != true || status["mode"] != "access_token" {
+		t.Fatalf("status = %v", status)
+	}
+	if _, err := os.Stat(TokenCachePath()); !os.IsNotExist(err) {
+		t.Fatalf("token cache was touched: %v", err)
+	}
+}
+
+func TestClientIDStillRequiredWithoutAccessToken(t *testing.T) {
+	t.Setenv("OWS_ACCESS_TOKEN", "")
+	t.Setenv("OWS_CLIENT_ID", "")
+	if _, err := New(); err == nil {
+		t.Fatal("New should fail without OWS_CLIENT_ID")
+	}
+}
