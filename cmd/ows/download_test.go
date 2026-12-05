@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +21,10 @@ func TestAttachmentFileName(t *testing.T) {
 		"":                            "",
 		"  ":                          "",
 		"a\x00b\nc.txt":               "abc.txt",
+	}
+	if runtime.GOOS == "windows" {
+		cases[`x\D:evil.exe`] = ""
+		cases["NUL"] = ""
 	}
 	for in, want := range cases {
 		if got := attachmentFileName(in); got != want {
@@ -44,6 +50,39 @@ func TestCreateNewFileNeverOverwrites(t *testing.T) {
 	}
 }
 
+func TestCreateNewFileKeepsLongNamesUnderTheLimit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	name := strings.Repeat("é", 125) + "a.pdf" // 255 bytes
+	if len(name) != maxNameBytes {
+		t.Fatalf("test name is %d bytes", len(name))
+	}
+	for i := 0; i < 3; i++ {
+		got, err := createNewFile(name, []byte{byte(i)})
+		if err != nil {
+			t.Fatalf("download %d: %v", i+1, err)
+		}
+		if len(got) > maxNameBytes || !strings.HasSuffix(got, ".pdf") {
+			t.Fatalf("download %d wrote %q (%d bytes)", i+1, got, len(got))
+		}
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("%d files, want 3", len(entries))
+	}
+}
+
+func TestTruncateUTF8(t *testing.T) {
+	if got := truncateUTF8("aé", 2); got != "a" {
+		t.Fatalf("got %q, want %q", got, "a")
+	}
+	if got := truncateUTF8("abc", 5); got != "abc" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestCreateNewFileDoesNotFollowSymlinks(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
@@ -56,6 +95,9 @@ func TestCreateNewFileDoesNotFollowSymlinks(t *testing.T) {
 	}
 	t.Chdir(work)
 	if err := os.Symlink(target, "notes.txt"); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks not permitted: %v", err)
+		}
 		t.Fatal(err)
 	}
 	got, err := createNewFile("notes.txt", []byte("attacker"))
