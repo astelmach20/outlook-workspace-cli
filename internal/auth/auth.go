@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const defaultScopes = "openid profile offline_access User.Read Mail.ReadWrite Mail.Send"
+const defaultScopes = "openid profile offline_access User.Read Mail.ReadWrite Mail.Send Files.ReadWrite"
 
 type Tokens struct {
 	TokenType    string `json:"token_type,omitempty"`
@@ -33,12 +33,13 @@ type OAuthError struct {
 }
 
 type Manager struct {
-	ClientID  string
-	Tenant    string
-	Scopes    string
-	CachePath string
-	HTTP      *http.Client
-	Now       func() time.Time
+	ClientID       string
+	Tenant         string
+	Scopes         string
+	ExplicitScopes bool
+	CachePath      string
+	HTTP           *http.Client
+	Now            func() time.Time
 	// ExternalToken, when set, is sent as the bearer token as-is and ows does
 	// no OAuth itself: no device login, refresh, or token cache. Used when a
 	// credential proxy (e.g. Agent Vault) swaps a placeholder for a real token.
@@ -60,11 +61,12 @@ func New() (*Manager, error) {
 		tenant = "common"
 	}
 	scopes := strings.TrimSpace(os.Getenv("OWS_SCOPES"))
-	if scopes == "" {
+	explicitScopes := scopes != ""
+	if !explicitScopes {
 		scopes = defaultScopes
 	}
 	return &Manager{
-		ClientID: clientID, Tenant: tenant, Scopes: scopes,
+		ClientID: clientID, Tenant: tenant, Scopes: scopes, ExplicitScopes: explicitScopes,
 		CachePath: TokenCachePath(), HTTP: &http.Client{Timeout: 60 * time.Second}, Now: time.Now,
 	}, nil
 }
@@ -232,9 +234,10 @@ func (m *Manager) AccessToken(ctx context.Context) (string, error) {
 		Tokens
 		OAuthError
 	}
+	refreshScope := m.refreshScopes(tokens.Scope)
 	_, err = m.postForm(ctx, m.endpoint("token"), url.Values{
 		"client_id": {m.ClientID}, "grant_type": {"refresh_token"},
-		"refresh_token": {tokens.RefreshToken}, "scope": {m.Scopes},
+		"refresh_token": {tokens.RefreshToken}, "scope": {refreshScope},
 	}, &result)
 	if err != nil {
 		return "", err
@@ -244,6 +247,13 @@ func (m *Manager) AccessToken(ctx context.Context) (string, error) {
 	}
 	if result.RefreshToken == "" {
 		result.RefreshToken = tokens.RefreshToken
+	}
+	if result.Scope == "" {
+		if m.ExplicitScopes || tokens.Scope == "" {
+			result.Scope = refreshScope
+		} else {
+			result.Scope = tokens.Scope
+		}
 	}
 	if err := m.Save(result.Tokens); err != nil {
 		return "", err
@@ -260,6 +270,27 @@ func (m *Manager) Logout() (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func (m *Manager) refreshScopes(cachedScope string) string {
+	if m.ExplicitScopes {
+		return m.Scopes
+	}
+	granted := strings.Fields(cachedScope)
+	if len(granted) == 0 {
+		return m.Scopes
+	}
+	hasOffline := false
+	for _, s := range granted {
+		if s == "offline_access" {
+			hasOffline = true
+			break
+		}
+	}
+	if !hasOffline {
+		granted = append(granted, "offline_access")
+	}
+	return strings.Join(granted, " ")
 }
 
 func oauthFailure(e OAuthError) error {

@@ -106,3 +106,56 @@ func TestNewRequiresClientIDWithoutExternalToken(t *testing.T) {
 		t.Fatal("New() should fail without OWS_CLIENT_ID or OWS_ACCESS_TOKEN")
 	}
 }
+
+func TestAccessTokenRefreshPreservesCachedMailScopes(t *testing.T) {
+	var requestedScope string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		requestedScope = r.Form.Get("scope")
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(Tokens{AccessToken: "mail-access", RefreshToken: "new-refresh", Scope: "openid profile User.Read Mail.ReadWrite Mail.Send", ExpiresIn: 3600})
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	m := &Manager{ClientID: "client", Tenant: "consumers", Scopes: defaultScopes, CachePath: path, HTTP: server.Client(), Now: time.Now}
+	m.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host, r.URL.Path = "http", server.Listener.Addr().String(), "/token"
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	if err := m.Save(Tokens{RefreshToken: "old-refresh", Scope: "openid profile User.Read Mail.ReadWrite Mail.Send"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AccessToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if requestedScope != "openid profile User.Read Mail.ReadWrite Mail.Send offline_access" {
+		t.Fatalf("refresh requested unexpected scopes: %q", requestedScope)
+	}
+}
+
+func TestAccessTokenRefreshKeepsScopeWhenOmittedInResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(Tokens{AccessToken: "mail-access", RefreshToken: "new-refresh", ExpiresIn: 3600})
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	m := &Manager{ClientID: "client", Tenant: "consumers", Scopes: defaultScopes, CachePath: path, HTTP: server.Client(), Now: time.Now}
+	m.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host, r.URL.Path = "http", server.Listener.Addr().String(), "/token"
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	wantScope := "openid profile User.Read Mail.ReadWrite Mail.Send"
+	if err := m.Save(Tokens{RefreshToken: "old-refresh", Scope: wantScope}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AccessToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := m.Load()
+	if saved.Scope != wantScope {
+		t.Fatalf("saved scope = %q, want %q", saved.Scope, wantScope)
+	}
+}

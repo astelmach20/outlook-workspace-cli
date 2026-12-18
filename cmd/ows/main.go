@@ -68,6 +68,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		result, err = a.mailCommand(args[1:])
 	case "folders":
 		result, err = a.foldersCommand(args[1:])
+	case "drive":
+		result, err = a.driveCommand(args[1:])
 	case "api":
 		result, err = a.apiCommand(args[1:])
 	default:
@@ -116,7 +118,7 @@ func (a *app) authCommand(args []string) (any, error) {
 			"steps": []string{
 				"Create an app registration in Microsoft Entra",
 				"Enable Allow public client flows under Authentication",
-				"Add delegated User.Read, Mail.ReadWrite, and Mail.Send Microsoft Graph permissions",
+				"Add delegated User.Read, Mail.ReadWrite, Mail.Send, and Files.ReadWrite Microsoft Graph permissions",
 				"Export OWS_CLIENT_ID=<application-client-id>, then run `ows auth login`",
 			},
 			"docs": "https://github.com/astelmach20/outlook-workspace-cli#authentication",
@@ -442,6 +444,7 @@ Commands:
   mail +triage|list|+search|+get|+send|+reply|+reply-all|+forward
   mail +mark-read|+mark-unread|+move|+archive|+delete|+attachments|+download
   folders list|create
+  drive quota|list|+search|+largest|+get|+download|+upload|mkdir|+move|+rename|+delete
   api METHOD PATH
   version
 

@@ -1,6 +1,6 @@
 # Outlook Workspace CLI (`ows`)
 
-A fast, scriptable, JSON-first CLI for Outlook Mail through Microsoft Graph. One static Go
+A fast, scriptable, JSON-first CLI for Outlook Mail and OneDrive through Microsoft Graph. One static Go
 binary, no runtime dependencies, and no assumptions about your cloud provider or agent framework.
 
 > Early release: the command surface may evolve before v1.0.
@@ -12,6 +12,7 @@ binary, no runtime dependencies, and no assumptions about your cloud provider or
 - Unread inbox triage, search, list, read, send, reply, reply-all, and forward
 - Mark read/unread, archive, move, delete, and manage folders
 - List and download attachments
+- OneDrive quota, browse, search, largest-files scan, download, resumable upload, mkdir, move, rename, and delete
 - Automatic pagination and throttling retries with `Retry-After`
 - Immutable Outlook message IDs requested by default
 - A raw Microsoft Graph escape hatch for everything else
@@ -41,7 +42,7 @@ Create an app registration in the [Microsoft Entra admin center](https://entra.m
 
 1. Select the account types you need. The default `common` tenant supports work/school and personal accounts.
 2. Under **Authentication → Advanced settings**, enable **Allow public client flows**.
-3. Add delegated Microsoft Graph permissions: `User.Read`, `Mail.ReadWrite`, and `Mail.Send`.
+3. Add delegated Microsoft Graph permissions: `User.Read`, `Mail.ReadWrite`, `Mail.Send`, and `Files.ReadWrite`.
 4. Export the application/client ID and log in:
 
 ```bash
@@ -96,6 +97,20 @@ ows mail +attachments --message-id MESSAGE_ID
 ows mail +download --message-id MESSAGE_ID --attachment-id ATTACHMENT_ID --output report.pdf
 ows folders list --page-all
 ows folders create --name Receipts
+
+# OneDrive quota, browse, search, largest files, and transfers
+ows --format table drive quota
+ows --format table drive list --path Desktop
+ows --format table drive +largest --limit 25 --min-mb 10
+ows drive +search --query gradle
+ows drive +get --path Documents/report.pdf
+ows drive +download --path Documents/report.pdf --output report.pdf
+ows drive +upload --file ./report.pdf --path Documents/report.pdf
+ows drive mkdir --name Backups --path Documents
+ows drive +move --path Documents/report.pdf --destination-path Documents/Backups
+ows drive +rename --path Documents/Backups/report.pdf --name report-final.pdf
+ows drive +delete --path Desktop/old-cache
+ows drive +delete --item-id ITEM_ID --permanent
 ```
 
 ### Raw Graph API
